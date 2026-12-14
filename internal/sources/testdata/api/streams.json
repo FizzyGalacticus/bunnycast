@@ -1,0 +1,7 @@
+[
+{"channel":"CNN.us","feed":"East","title":"CNN East","url":"https://s/cnn-1080.m3u8","quality":"1080p","labels":[],"user_agent":null,"referrer":"https://ref/"},
+{"channel":"CNN.us","feed":"East","title":"CNN East","url":"https://s/cnn-720.m3u8","quality":"720p","labels":["Geo-blocked"],"user_agent":"UA","referrer":null},
+{"channel":"Telecinco.es","feed":null,"title":"Telecinco","url":"https://s/t5.m3u8","quality":null,"labels":[],"user_agent":null,"referrer":null},
+{"channel":"Blocked.us","feed":null,"title":"Blocked","url":"https://s/blocked.m3u8","quality":null,"labels":[],"user_agent":null,"referrer":null},
+{"channel":null,"feed":null,"title":"Local Access (480p) [Not 24/7]","url":"https://s/local.m3u8","quality":"480p","labels":["Not 24/7"],"user_agent":null,"referrer":null}
+]

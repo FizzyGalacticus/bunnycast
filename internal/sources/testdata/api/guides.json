@@ -1,0 +1,6 @@
+[
+{"channel":"CNN.us","feed":"East","site":"epgshare01.online","site_id":"US1#CNN.us","site_name":"CNN","lang":"en","sources":[]},
+{"channel":"CNN.us","feed":"East","site":"tvpassport.com","site_id":"cnn/1","site_name":"CNN","lang":"en","sources":[]},
+{"channel":"Telecinco.es","feed":null,"site":"i.mjh.nz","site_id":"PlutoTV/es#abc123","site_name":"T5","lang":"es","sources":[]},
+{"channel":null,"feed":null,"site":"epgshare01.online","site_id":"US1#Orphan","site_name":"x","lang":"en","sources":[]}
+]

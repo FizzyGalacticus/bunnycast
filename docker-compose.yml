@@ -1,0 +1,40 @@
+# Example deployment. Point Jellyfin at:
+#   M3U tuner:  http://<this host>:8080/playlist.m3u
+#   XMLTV:      http://<this host>:8080/guide.xml
+services:
+  bunnycast:
+    image: ghcr.io/fizzygalacticus/bunnycast:latest
+    container_name: bunnycast
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/data
+    environment:
+      BUNNYCAST_LOG_LEVEL: info
+      # Set when Jellyfin reaches this app through a different address than
+      # your browser does, so playlist and guide links point the right way.
+      # BUNNYCAST_BASE_URL: http://192.168.1.20:8080
+
+  # On-demand transcoding with an Intel GPU (VA-API). Use instead of the
+  # service above, on the machine with the GPU, then set Output -> Stream
+  # URLs to "Auto" or "Transcode" in the UI.
+  bunnycast-vaapi:
+    profiles: [vaapi]
+    image: ghcr.io/fizzygalacticus/bunnycast:latest-vaapi
+    container_name: bunnycast
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/data
+    devices:
+      - /dev/dri:/dev/dri
+    group_add:
+      # The host's render group ID: getent group render | cut -d: -f3
+      - "109"
+    environment:
+      LIBVA_DRIVER_NAME: i965
+      BUNNYCAST_TRANSCODE_SESSIONS: "2"
+      BUNNYCAST_TRANSCODE_MAX_HEIGHT: "1080"
+      BUNNYCAST_TRANSCODE_BITRATE: "4000"

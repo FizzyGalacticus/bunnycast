@@ -1,0 +1,26 @@
+version: "2"
+
+linters:
+  enable:
+    - bodyclose
+    - errorlint
+    - misspell
+    - nilerr
+    - nolintlint
+    - unconvert
+    - usestdlibvars
+  # misspell runs without a locale: XMLTV spells it "programme".
+  exclusions:
+    rules:
+      # Tests may ignore errors from deferred Close calls and fixtures.
+      - path: _test\.go
+        linters: [errcheck]
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/FizzyGalacticus/bunnycast

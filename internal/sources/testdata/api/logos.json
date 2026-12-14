@@ -1,0 +1,5 @@
+[
+{"channel":"CNN.us","feed":null,"in_use":false,"url":"https://logo/cnn-old.png"},
+{"channel":"CNN.us","feed":null,"in_use":true,"url":"https://logo/cnn.png"},
+{"channel":"Telecinco.es","feed":"SD","in_use":true,"url":"https://logo/t5.png"}
+]

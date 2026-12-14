@@ -1,0 +1,120 @@
+# https://taskfile.dev
+version: '3'
+
+vars:
+  BINARY: bunnycast
+  IMAGE: bunnycast
+  VERSION:
+    sh: git describe --tags --always --dirty 2>/dev/null || echo dev
+  LDFLAGS: -s -w -X main.version={{.VERSION}}
+
+tasks:
+  default:
+    desc: List available tasks
+    silent: true
+    cmds:
+      - task --list
+
+  build:
+    desc: Build a static binary into bin/ (set GOOS/GOARCH to cross-compile)
+    sources:
+      - '**/*.go'
+      - go.mod
+      - go.sum
+      - internal/web/ui/**/*
+    generates:
+      - bin/{{.BINARY}}
+    env:
+      CGO_ENABLED: '0'
+    cmds:
+      - go build -trimpath -ldflags "{{.LDFLAGS}}" -o bin/{{.BINARY}} ./cmd/{{.BINARY}}
+
+  run:
+    desc: Build and run the server with data in ./data (pass flags after --)
+    deps: [build]
+    cmds:
+      - ./bin/{{.BINARY}} {{.CLI_ARGS}}
+
+  dev:
+    desc: Run from source with debug logging
+    cmds:
+      - go run ./cmd/{{.BINARY}} -log-level debug {{.CLI_ARGS}}
+
+  test:
+    desc: Run all Go and JavaScript tests
+    cmds:
+      - task: test:go
+      - task: test:js
+
+  test:go:
+    desc: Run Go tests with the race detector
+    cmds:
+      - go test -race -cover ./...
+
+  test:js:
+    desc: Run the UI unit tests with Node's built-in test runner
+    cmds:
+      - node --test "internal/web/jstest/*.test.js"
+
+  cover:
+    desc: Write a Go coverage report to coverage.html
+    cmds:
+      - go test -coverprofile=coverage.out ./...
+      - go tool cover -func=coverage.out | tail -n 1
+      - go tool cover -html=coverage.out -o coverage.html
+
+  lint:
+    desc: Run golangci-lint and syntax-check the UI scripts
+    cmds:
+      - task: lint:go
+      - task: lint:js
+
+  lint:go:
+    desc: Run golangci-lint
+    cmds:
+      - golangci-lint run ./...
+
+  lint:js:
+    desc: Syntax-check the UI scripts
+    cmds:
+      - for f in internal/web/ui/js/*.js internal/web/jstest/*.js; do node --check "$f" || exit 1; done
+
+  fmt:
+    desc: Format Go code
+    cmds:
+      - golangci-lint fmt ./...
+
+  check:
+    desc: Lint and test everything
+    cmds:
+      - task: lint
+      - task: test
+
+  docker:build:
+    desc: Build the scratch-based Docker image
+    cmds:
+      - docker build --build-arg VERSION={{.VERSION}} -t {{.IMAGE}}:{{.VERSION}} -t {{.IMAGE}}:latest .
+      - docker image ls {{.IMAGE}}:latest
+
+  docker:build:vaapi:
+    desc: Build the transcoding image with ffmpeg and Intel VA-API drivers
+    cmds:
+      - docker build --target vaapi --build-arg VERSION={{.VERSION}} -t {{.IMAGE}}:{{.VERSION}}-vaapi -t {{.IMAGE}}:latest-vaapi .
+      - docker image ls {{.IMAGE}}:latest-vaapi
+
+  docker:run:
+    desc: Run the Docker image on port 8080 with data in ./data
+    deps: [docker:build]
+    cmds:
+      - mkdir -p data
+      - docker run --rm -it -p 8080:8080 -v "$PWD/data:/data" --user "$(id -u):$(id -g)" {{.IMAGE}}:latest {{.CLI_ARGS}}
+
+  rename:
+    desc: 'Rename the app everywhere, e.g. task rename -- tunerlist "TunerList"'
+    cmds:
+      - scripts/rename.sh {{.CLI_ARGS}}
+
+  clean:
+    desc: Remove build and coverage outputs
+    cmds:
+      - rm -rf bin coverage.out coverage.html

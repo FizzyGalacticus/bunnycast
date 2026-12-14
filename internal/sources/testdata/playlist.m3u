@@ -1,0 +1,13 @@
+#EXTM3U url-tvg="https://guide.example/us.xml.gz"
+#EXTINF:-1 tvg-id="CNN.us@East" tvg-country="US" group-title="News",CNN (720p) Ⓖ
+https://fast/cnn.m3u8
+#EXTINF:-1 tvg-id="fast-123" tvg-logo="https://logo/fast.png" group-title="Movies",Telecinco HD
+https://fast/t5.m3u8
+#EXTINF:-1 tvg-id="fast-123",Telecinco HD
+https://fast/t5-alt.m3u8
+#EXTINF:-1 tvg-id="fast-123",Telecinco HD
+https://fast/t5-alt.m3u8
+#EXTINF:-1 tvg-language="French",Le Film
+https://fast/film.m3u8
+#EXTINF:-1 tvg-id="Blocked.us",Blocked
+https://fast/blocked.m3u8

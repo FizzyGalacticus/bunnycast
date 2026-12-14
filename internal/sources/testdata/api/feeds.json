@@ -1,0 +1,4 @@
+[
+{"channel":"CNN.us","id":"East","name":"East","is_main":true,"languages":["eng"],"format":"1080i"},
+{"channel":"Telecinco.es","id":"SD","name":"SD","is_main":true,"languages":["spa"],"format":"576i"}
+]

@@ -1,0 +1,6 @@
+[
+{"id":"CNN.us","name":"CNN","alt_names":["Cable News Network"],"network":"Warner","country":"US","categories":["news"],"is_nsfw":false,"website":"https://cnn.com"},
+{"id":"Telecinco.es","name":"Telecinco","alt_names":[],"network":null,"country":"ES","categories":["general"],"is_nsfw":false,"website":null},
+{"id":"Adult.us","name":"Adult","alt_names":[],"network":null,"country":"US","categories":["xxx"],"is_nsfw":true,"website":null},
+{"id":"Blocked.us","name":"Blocked","alt_names":[],"network":null,"country":"US","categories":[],"is_nsfw":false,"website":null}
+]

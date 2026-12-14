@@ -1,0 +1,9 @@
+{
+  "name": "bunnycast-ui",
+  "private": true,
+  "type": "module",
+  "description": "Unit tests for the embedded BunnyCast UI. No dependencies; uses node:test.",
+  "scripts": {
+    "test": "node --test \"internal/web/jstest/*.test.js\""
+  }
+}
