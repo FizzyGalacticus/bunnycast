@@ -22,10 +22,11 @@ type Store struct {
 	ro *sql.DB
 
 	// gen increments on every channel change, invalidating cached facets.
-	gen    atomic.Uint64
-	facetM sync.Mutex
-	facets *Facets
-	facetG uint64
+	gen       atomic.Uint64
+	facetM    sync.Mutex
+	facets    *Facets
+	facetsAll *Facets
+	facetG    uint64
 }
 
 // Open opens (creating if needed) the database at path and migrates it.

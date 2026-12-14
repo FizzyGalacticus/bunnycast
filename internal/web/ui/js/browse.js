@@ -16,11 +16,14 @@ const COLUMNS = [
   { key: 'status', label: 'Status' },
 ];
 
-let facetsCache = null;
+// Facets per adult mode ('', '1' or 'only'), until the catalog changes.
+let facetsCache = {};
 
 export function invalidateFacets() {
-  facetsCache = null;
+  facetsCache = {};
 }
+
+const adultModes = ['', '1', 'only'];
 
 /** Renders the browse view into root, driven by params from the URL. */
 export async function renderBrowse(root, params, navigate) {
@@ -63,9 +66,10 @@ export async function renderBrowse(root, params, navigate) {
   search.focus();
   search.setSelectionRange(search.value.length, search.value.length);
 
-  facetsCache ??= api.facets();
+  const adult = adultModes.includes(state.nsfw) ? state.nsfw : '';
+  facetsCache[adult] ??= api.facets(adult);
   const [facets, page] = await Promise.all([
-    facetsCache,
+    facetsCache[adult],
     api.channels({
       q: state.q,
       source: state.source,
@@ -75,7 +79,7 @@ export async function renderBrowse(root, params, navigate) {
       category: state.category,
       status: state.status,
       lineup: state.lineup,
-      nsfw: state.nsfw === '1',
+      nsfw: adult,
       sort: state.sort,
       dir: state.dir,
       limit: PAGE,
@@ -156,21 +160,28 @@ function renderFilters(bar, facets, state, setParam) {
   );
   lineupToggle.addEventListener('change', () => setParam({ lineup: lineupToggle.value }));
 
-  const nsfw = h('input', { type: 'checkbox', checked: state.nsfw === '1' });
-  nsfw.addEventListener('change', () => setParam({ nsfw: nsfw.checked ? '1' : '' }));
+  const adultCount = facets.adult ? ` (${formatCount(facets.adult)})` : '';
+  const nsfw = h(
+    'select',
+    { 'aria-label': 'Adult channels', class: state.nsfw ? 'active' : '', title: 'Searching for “adult”, “nsfw” or “xxx” also finds them' },
+    h('option', { value: '' }, 'Adult: hidden'),
+    h('option', { value: '1', selected: state.nsfw === '1' }, `Adult: shown${adultCount}`),
+    h('option', { value: 'only', selected: state.nsfw === 'only' }, `Adult only${adultCount}`),
+  );
+  nsfw.addEventListener('change', () => setParam({ nsfw: nsfw.value }));
 
-  const active = FILTERS.some((f) => state[f]) || state.lineup || state.q;
+  const active = FILTERS.some((f) => state[f]) || state.lineup || state.q || state.nsfw;
   replace(
     bar,
     select('source', 'Source', facets.sources, true),
     select('country', 'Country', facets.countries.map((c) => ({ ...c, label: `${flag(c.value)} ${c.label}`.trim() }))),
     select('language', 'Language', facets.languages),
     select('quality', 'Quality', facets.qualities),
-    select('category', 'Category', facets.categories),
+    select('category', 'Category', facets.categories.map((c) => (c.value === 'xxx' ? { ...c, label: 'xxx (adult)' } : c))),
     select('status', 'Status', facets.statuses),
     lineupToggle,
-    h('label', { class: 'check' }, nsfw, 'Adult'),
-    active && h('button', { class: 'link', onclick: () => setParam(Object.fromEntries([...FILTERS, 'lineup', 'q'].map((f) => [f, '']))) }, 'Clear filters'),
+    nsfw,
+    active && h('button', { class: 'link', onclick: () => setParam(Object.fromEntries([...FILTERS, 'lineup', 'q', 'nsfw'].map((f) => [f, '']))) }, 'Clear filters'),
   );
 }
 

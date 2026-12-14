@@ -67,7 +67,7 @@ func parseConfig(args []string, getenv func(string) string, output io.Writer) (c
 	fs.StringVar(&cfg.vaapiDevice, "vaapi-device", "/dev/dri/renderD128", "VA-API render device")
 	fs.IntVar(&cfg.transcodeHeight, "transcode-max-height", 1080, "scale transcoded video down to at most this height")
 	fs.IntVar(&cfg.transcodeBitrate, "transcode-bitrate", 4000, "transcoded video bitrate in kbit/s")
-	fs.IntVar(&cfg.transcodeMax, "transcode-sessions", 2, "maximum concurrent transcodes")
+	fs.IntVar(&cfg.transcodeMax, "transcode-sessions", 2, "maximum channels transcoding at once (viewers of a channel share one transcode)")
 	fs.TextVar(&cfg.logLevel, "log-level", slog.LevelInfo, "log level: debug, info, warn or error")
 	fs.StringVar(&cfg.logFormat, "log-format", "text", "log format: text or json")
 	fs.BoolVar(&cfg.healthcheck, "healthcheck", false, "check that a server on -addr is healthy, then exit")

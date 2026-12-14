@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -57,30 +58,111 @@ func TestStream(t *testing.T) {
 	require.True(t, tr.Available())
 
 	var out bytes.Buffer
-	require.NoError(t, tr.Stream(context.Background(), &out, Target{URL: "http://up/x"}))
+	require.NoError(t, tr.Stream(context.Background(), &out, "a", Target{URL: "http://up/x"}))
 	assert.Equal(t, "TS-DATA", out.String())
-	assert.Equal(t, 0, tr.Info().Active)
+	assert.Eventually(t, func() bool { return tr.Info().Active == 0 }, time.Second, 5*time.Millisecond)
 }
 
-func TestStreamLimitAndCancel(t *testing.T) {
-	tr := New(WithFFmpeg(fakeFFmpeg(t, "exec sleep 10\n")), WithMaxSessions(1))
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- tr.Stream(ctx, &bytes.Buffer{}, Target{URL: "http://up/x"}) }()
+// liveFFmpeg is a fake ffmpeg that records each start in a file and then
+// streams whole chunks until killed.
+func liveFFmpeg(t *testing.T) (path, starts string) {
+	t.Helper()
+	starts = filepath.Join(t.TempDir(), "starts")
+	return fakeFFmpeg(t, "echo started >> "+starts+"\nwhile :; do head -c 12032 /dev/zero; sleep 0.01; done\n"), starts
+}
 
-	require.Eventually(t, func() bool { return tr.Info().Active == 1 }, time.Second, 5*time.Millisecond)
-	require.ErrorIs(t, tr.Stream(context.Background(), &bytes.Buffer{}, Target{}), ErrBusy)
+func countStarts(t *testing.T, path string) int {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return 0
+	}
+	require.NoError(t, err)
+	return strings.Count(string(b), "started")
+}
+
+// syncWriter counts bytes written by a viewer goroutine.
+type syncWriter struct {
+	mu sync.Mutex
+	n  int
+}
+
+func (w *syncWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.n += len(p)
+	return len(p), nil
+}
+
+func (w *syncWriter) Len() int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.n
+}
+
+func TestViewersShareOneSession(t *testing.T) {
+	ffmpeg, starts := liveFFmpeg(t)
+	tr := New(WithFFmpeg(ffmpeg), WithMaxSessions(1), WithIdleGrace(100*time.Millisecond))
+	ctx, cancel := context.WithCancel(context.Background())
+
+	// A media server's probe, buffer and own ffmpeg all open the channel.
+	var wg sync.WaitGroup
+	outs := make([]*syncWriter, 3)
+	for i := range outs {
+		outs[i] = &syncWriter{}
+		wg.Go(func() { assert.NoError(t, tr.Stream(ctx, outs[i], "a", Target{Name: "A", URL: "http://up/a"})) })
+	}
+	require.Eventually(t, func() bool {
+		return outs[0].Len() > 0 && outs[1].Len() > 0 && outs[2].Len() > 0
+	}, 3*time.Second, 10*time.Millisecond)
+	assert.Equal(t, 1, countStarts(t, starts), "one ffmpeg for the channel")
+	info := tr.Info()
+	require.Len(t, info.Sessions, 1)
+	assert.Equal(t, SessionInfo{Channel: "a", Name: "A", Viewers: 3}, SessionInfo{Channel: info.Sessions[0].Channel, Name: info.Sessions[0].Name, Viewers: info.Sessions[0].Viewers})
+
+	// The limit counts channels, not viewers.
+	require.ErrorIs(t, tr.Stream(context.Background(), &bytes.Buffer{}, "b", Target{}), ErrBusy)
 
 	cancel()
-	select {
-	case err := <-done:
-		require.NoError(t, err, "a viewer leaving is not an error")
-	case <-time.After(3 * time.Second):
-		t.Fatal("ffmpeg was not stopped")
-	}
+	wg.Wait()
+
+	// A viewer coming back within the grace period rejoins the same
+	// process and starts with the backlog.
+	late := &syncWriter{}
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- tr.Stream(ctx2, late, "a", Target{}) }()
+	require.Eventually(t, func() bool { return late.Len() >= chunkSize }, time.Second, 5*time.Millisecond)
+	assert.Equal(t, 1, countStarts(t, starts))
+	cancel2()
+	require.NoError(t, <-done)
+
+	// After the grace period with no viewers, ffmpeg stops and the slot frees.
+	require.Eventually(t, func() bool { return tr.Info().Active == 0 }, 3*time.Second, 10*time.Millisecond)
+	var out bytes.Buffer
+	ctx3, cancel3 := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel3()
+	require.NoError(t, tr.Stream(ctx3, &out, "b", Target{}))
+	assert.Equal(t, 2, countStarts(t, starts))
+}
+
+func TestStartTimeout(t *testing.T) {
+	tr := New(WithFFmpeg(fakeFFmpeg(t, "exec sleep 10\n")), WithMaxSessions(1), WithStartTimeout(200*time.Millisecond))
+	start := time.Now()
+	err := tr.Stream(context.Background(), &bytes.Buffer{}, "a", Target{URL: "http://up/x"})
+	require.ErrorIs(t, err, ErrNoOutput)
+	assert.Less(t, time.Since(start), 3*time.Second)
+	assert.Eventually(t, func() bool { return tr.Info().Active == 0 }, time.Second, 5*time.Millisecond, "the slot is freed")
+}
+
+func TestFailedSourceReportsError(t *testing.T) {
+	tr := New(WithFFmpeg(fakeFFmpeg(t, "echo 'Server returned 404' >&2; exit 1\n")))
+	err := tr.Stream(context.Background(), &bytes.Buffer{}, "a", Target{URL: "http://up/x"})
+	require.Error(t, err)
+	assert.NotErrorIs(t, err, ErrNoOutput)
 }
 
 func TestUnavailable(t *testing.T) {
 	tr := New(WithFFmpeg("definitely-not-ffmpeg"))
-	require.ErrorIs(t, tr.Stream(context.Background(), &bytes.Buffer{}, Target{}), ErrUnavailable)
+	require.ErrorIs(t, tr.Stream(context.Background(), &bytes.Buffer{}, "a", Target{}), ErrUnavailable)
 }

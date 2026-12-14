@@ -35,7 +35,7 @@ func seed(t *testing.T, s *Store) {
 		{ID: "a2", Name: "Canal 24 Horas", URL: "http://s/24h", Categories: []string{"news"},
 			Country: "ES", CountryName: "Spain", Languages: []string{"spa"}, LanguageNames: []string{"Spanish"},
 			Quality: "720p", Height: 720},
-		{ID: "a3", Name: "Adult Stuff", URL: "http://s/x", NSFW: true},
+		{ID: "a3", Name: "Late Night", URL: "http://s/x", NSFW: true},
 	}))
 	require.NoError(t, s.ReplaceSource(ctx, srcB, []Channel{
 		{ID: "b1", Name: "Cartoon Classics", URL: "http://s/cc", Categories: []string{"animation", "kids"},
@@ -63,7 +63,10 @@ func TestSearch(t *testing.T) {
 		want []string
 	}{
 		{"all, sorted by name, nsfw hidden", Query{}, []string{"a2", "b1", "a1"}},
-		{"nsfw included", Query{IncludeNSFW: true}, []string{"a3", "a2", "b1", "a1"}},
+		{"nsfw included", Query{IncludeNSFW: true}, []string{"a2", "b1", "a1", "a3"}},
+		{"adult only", Query{AdultOnly: true}, []string{"a3"}},
+		{"adult search term finds hidden channels", Query{Text: "adult"}, []string{"a3"}},
+		{"adult term with other words", Query{Text: "NSFW late"}, []string{"a3"}},
 		{"prefix text", Query{Text: "cnn"}, []string{"a1"}},
 		{"language name is searchable", Query{Text: "spanish", Sort: "name"}, []string{"a2", "b1"}},
 		{"language code is searchable", Query{Text: "spa", Sort: "name"}, []string{"a2", "b1"}},
@@ -117,7 +120,7 @@ func TestDisabledSourceHidden(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"a2", "a1"}, ids(page))
 
-	f, err := s.Facets(ctx)
+	f, err := s.Facets(ctx, false)
 	require.NoError(t, err)
 	assert.Equal(t, 2, f.Total)
 	assert.ErrorIs(t, s.SetSourceEnabled(ctx, "nope", true), ErrNotFound)
@@ -128,7 +131,7 @@ func TestFacets(t *testing.T) {
 	seed(t, s)
 	ctx := context.Background()
 
-	f, err := s.Facets(ctx)
+	f, err := s.Facets(ctx, false)
 	require.NoError(t, err)
 	assert.Equal(t, 3, f.Total)
 	assert.Equal(t, []Facet{
@@ -144,10 +147,17 @@ func TestFacets(t *testing.T) {
 		{Value: "ES", Label: "Spain", Count: 1},
 		{Value: "US", Label: "United States", Count: 2},
 	}, f.Countries)
+	assert.Equal(t, 1, f.Adult)
+
+	all, err := s.Facets(ctx, true)
+	require.NoError(t, err)
+	assert.Equal(t, 4, all.Total)
+	assert.Equal(t, 1, all.Adult)
+	assert.Contains(t, all.Languages, Facet{Value: LanguageNone, Label: "Unknown", Count: 1})
 
 	// A probe changes the cached counts.
 	require.NoError(t, s.SetProbe(ctx, "b1", ProbeResult{Status: StatusOnline, Height: 2160, CheckedAt: time.Now()}))
-	f, err = s.Facets(ctx)
+	f, err = s.Facets(ctx, false)
 	require.NoError(t, err)
 	assert.Equal(t, "4K", f.Qualities[0].Value)
 	assert.Contains(t, f.Statuses, Facet{Value: StatusOnline, Label: StatusOnline, Count: 1})

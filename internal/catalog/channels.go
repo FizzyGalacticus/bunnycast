@@ -172,6 +172,8 @@ type Query struct {
 	Statuses   []string
 	// IncludeNSFW shows channels flagged as adult content.
 	IncludeNSFW bool
+	// AdultOnly shows only channels flagged as adult content.
+	AdultOnly bool
 	// InLineup filters on lineup membership: "yes", "no" or "" for both.
 	InLineup string
 	// Sort is one of name, country, language, quality, source, group,
@@ -210,15 +212,19 @@ func (s *Store) Search(ctx context.Context, q Query) (Page, error) {
 	var args []any
 	from := channelFrom + ` LEFT JOIN lineup l ON l.channel_id = c.id`
 
-	match := ftsQuery(q.Text)
+	text, adultTerm := splitAdultTerms(q.Text)
+	match := ftsQuery(text)
 	if match != "" {
 		from += ` JOIN channels_fts f ON f.rowid = c.rowid`
 		where = append(where, "channels_fts MATCH ?")
 		args = append(args, match)
 	}
 	where = append(where, "s.enabled = 1")
-	if !q.IncludeNSFW {
-		where = append(where, "c.nsfw = 0")
+	switch {
+	case q.AdultOnly || adultTerm:
+		where = append(where, adultSQL)
+	case !q.IncludeNSFW:
+		where = append(where, "NOT "+adultSQL)
 	}
 	where, args = inFilter(where, args, "c.source_id", q.Sources)
 	where, args = inFilter(where, args, "s.provider", q.Providers)
@@ -277,6 +283,29 @@ func (s *Store) Search(ctx context.Context, q Query) (Page, error) {
 
 // ftsQuery turns free text into an FTS5 query where every word must match
 // as a prefix. Quoting each word neutralizes FTS5 operators.
+// adultSQL matches channels flagged as adult content or in the adult
+// category.
+const adultSQL = "(c.nsfw = 1 OR ',' || c.categories || ',' LIKE '%,xxx,%')"
+
+// adultTerms are search words that select adult channels rather than
+// matching text.
+var adultTerms = map[string]bool{"adult": true, "nsfw": true, "xxx": true}
+
+// splitAdultTerms removes adult terms from a search, reporting whether
+// there were any.
+func splitAdultTerms(text string) (string, bool) {
+	var kept []string
+	found := false
+	for word := range strings.FieldsSeq(text) {
+		if adultTerms[strings.ToLower(word)] {
+			found = true
+			continue
+		}
+		kept = append(kept, word)
+	}
+	return strings.Join(kept, " "), found
+}
+
 func ftsQuery(text string) string {
 	var terms []string
 	for word := range strings.FieldsSeq(text) {

@@ -20,7 +20,7 @@ async function request(method, path, body) {
 export const api = {
   status: () => request('GET', '/api/status'),
   channels: (params) => request('GET', `/api/channels${toQuery(params)}`),
-  facets: () => request('GET', '/api/facets'),
+  facets: (nsfw = '') => request('GET', `/api/facets${toQuery({ nsfw })}`),
   lineup: () => request('GET', '/api/lineup'),
   addToLineup: (ids) => request('POST', '/api/lineup', { ids }),
   removeFromLineup: (ids) => request('POST', '/api/lineup/remove', { ids }),

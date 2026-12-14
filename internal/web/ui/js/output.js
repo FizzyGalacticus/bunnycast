@@ -40,9 +40,19 @@ export async function renderOutput(root, _params, navigate) {
         'p',
         { class: 'muted small' },
         tc.available
-          ? `Transcoding available (${tc.hw === 'vaapi' ? 'VA-API hardware' : 'software'}), up to ${tc.maxSessions} at once; ${tc.active} running now. Your media server then only remuxes.`
+          ? `Transcoding available (${tc.hw === 'vaapi' ? 'VA-API hardware' : 'software'}), up to ${tc.maxSessions} channels at once (any number of viewers can share a channel); ${tc.active} running now. Your media server then only remuxes.`
           : 'Transcoding needs ffmpeg: run the -vaapi image to enable it.',
       ),
+      (tc.sessions || []).length > 0 && [
+        h('span'),
+        h(
+          'ul',
+          { class: 'sessions muted small' },
+          tc.sessions.map((s) =>
+            h('li', {}, h('strong', {}, s.name || s.channel), ` · ${s.viewers} viewer${s.viewers === 1 ? '' : 's'} · started ${relativeTime(s.since)} · ${formatCount(Math.round(s.bytes / 1e6))} MB sent`),
+          ),
+        ),
+      ],
       h('label', { for: 'extraGuides' }, 'Extra guides'),
       h('textarea', {
         id: 'extraGuides',

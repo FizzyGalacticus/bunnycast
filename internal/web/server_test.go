@@ -58,10 +58,11 @@ type fakeTranscoder struct {
 	err       error
 	writeErr  error
 	got       transcode.Target
+	gotKey    string
 }
 
-func (f *fakeTranscoder) Stream(_ context.Context, w io.Writer, t transcode.Target) error {
-	f.got = t
+func (f *fakeTranscoder) Stream(_ context.Context, w io.Writer, key string, t transcode.Target) error {
+	f.got, f.gotKey = t, key
 	if f.err != nil {
 		return f.err
 	}
@@ -87,10 +88,13 @@ func TestTranscodeEndpoint(t *testing.T) {
 	assert.True(t, rec.Flushed, "chunks are flushed through the middleware")
 	require.NoError(t, tr.writeErr)
 	assert.Equal(t, transcode.Target{URL: "http://upstream/a1.m3u8", Referrer: "http://ref/"}, tr.got)
+	assert.Equal(t, "a1", tr.gotKey, "sessions are shared per channel")
 
 	assert.Equal(t, http.StatusNotFound, do(t, s, "GET", "/transcode/zz", "").Code)
 	tr.err = transcode.ErrBusy
 	assert.Equal(t, http.StatusServiceUnavailable, do(t, s, "GET", "/transcode/a1", "").Code)
+	tr.err = transcode.ErrNoOutput
+	assert.Equal(t, http.StatusGatewayTimeout, do(t, s, "GET", "/transcode/a1", "").Code)
 	tr.err = io.ErrUnexpectedEOF
 	assert.Equal(t, http.StatusBadGateway, do(t, s, "GET", "/transcode/a1", "").Code)
 
@@ -136,6 +140,7 @@ func setup(t *testing.T) (*Server, *fakeApp, *catalog.Store) {
 	require.NoError(t, store.ReplaceSource(ctx, src, []catalog.Channel{
 		{ID: "a1", Name: "News", URL: "http://upstream/a1.m3u8", Languages: []string{"spa"}, LanguageNames: []string{"Spanish"}, Quality: "720p", Height: 720},
 		{ID: "a2", Name: "Sports", URL: "http://upstream/a2.m3u8", Languages: []string{"eng"}, LanguageNames: []string{"English"}},
+		{ID: "a3", Name: "Late", URL: "http://upstream/a3.m3u8", Categories: []string{"xxx"}},
 	}))
 	app := &fakeApp{guidePath: filepath.Join(dir, "guide.xml.gz")}
 	return NewServer(store, app, WithVersion("test")), app, store
@@ -173,6 +178,16 @@ func TestSearchAndFacets(t *testing.T) {
 	rec = do(t, s, "GET", "/api/facets", "")
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), `"Spanish"`)
+	assert.Contains(t, rec.Body.String(), `"adult":1`)
+	assert.NotContains(t, rec.Body.String(), `"xxx"`)
+	assert.Contains(t, do(t, s, "GET", "/api/facets?nsfw=1", "").Body.String(), `"xxx"`)
+
+	for _, query := range []string{"nsfw=only", "q=adult"} {
+		rec = do(t, s, "GET", "/api/channels?"+query, "")
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &page))
+		require.Len(t, page.Items, 1, query)
+		assert.Equal(t, "a3", page.Items[0].ID, query)
+	}
 
 	assert.Equal(t, http.StatusOK, do(t, s, "GET", "/api/channels/a1", "").Code)
 	assert.Equal(t, http.StatusNotFound, do(t, s, "GET", "/api/channels/zz", "").Code)

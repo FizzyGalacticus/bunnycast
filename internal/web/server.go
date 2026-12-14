@@ -27,7 +27,7 @@ const contentSecurityPolicy = "default-src 'self'; img-src * data:; style-src 's
 // Catalog is the channel store the API reads and edits.
 type Catalog interface {
 	Search(ctx context.Context, q catalog.Query) (catalog.Page, error)
-	Facets(ctx context.Context) (*catalog.Facets, error)
+	Facets(ctx context.Context, includeAdult bool) (*catalog.Facets, error)
 	Channels(ctx context.Context, ids []string) (map[string]catalog.Channel, error)
 	AddToLineup(ctx context.Context, ids []string) (int, error)
 	RemoveFromLineup(ctx context.Context, ids []string) error
@@ -59,7 +59,7 @@ var _ App = (*aggregator.Service)(nil)
 
 // Transcoder re-encodes streams for the /transcode endpoint.
 type Transcoder interface {
-	Stream(ctx context.Context, w io.Writer, target transcode.Target) error
+	Stream(ctx context.Context, w io.Writer, key string, target transcode.Target) error
 	Info() transcode.Info
 }
 

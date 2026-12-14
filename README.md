@@ -147,7 +147,7 @@ Every flag has an environment variable: `-refresh-interval` is
 | `-vaapi-device` | `/dev/dri/renderD128` | VA-API render node |
 | `-transcode-max-height` | `1080` | Scale down taller video |
 | `-transcode-bitrate` | `4000` | Video kbit/s |
-| `-transcode-sessions` | `2` | Concurrent transcodes |
+| `-transcode-sessions` | `2` | Channels transcoding at once; every viewer of a channel shares one transcode |
 | `-log-level` / `-log-format` | `info` / `text` | `debug…error` / `text`, `json` |
 
 ## Endpoints

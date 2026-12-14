@@ -48,6 +48,7 @@ func (s *Server) searchChannels(w http.ResponseWriter, r *http.Request) {
 		Categories:  list(v["category"]),
 		Statuses:    list(v["status"]),
 		IncludeNSFW: v.Get("nsfw") == "1",
+		AdultOnly:   v.Get("nsfw") == "only",
 		InLineup:    v.Get("lineup"),
 		Sort:        v.Get("sort"),
 		Desc:        v.Get("dir") == "desc",
@@ -91,7 +92,8 @@ func (s *Server) getChannel(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) facets(w http.ResponseWriter, r *http.Request) {
-	f, err := s.catalog.Facets(r.Context())
+	nsfw := r.URL.Query().Get("nsfw")
+	f, err := s.catalog.Facets(r.Context(), nsfw == "1" || nsfw == "only")
 	if err != nil {
 		s.serverError(w, err)
 		return
@@ -408,15 +410,22 @@ func (s *Server) transcode(w http.ResponseWriter, r *http.Request) {
 		s.logger.Warn("transcode: cannot lift write deadline", "err", err)
 	}
 	fw := &flushWriter{w: w, rc: rc}
-	err = s.transcoder.Stream(r.Context(), fw, transcode.Target{URL: c.URL, Referrer: c.Referrer, UserAgent: c.UserAgent})
+	// Keyed by channel, so every connection to a channel (a media server
+	// opens several) shares one transcode.
+	target := transcode.Target{Name: c.Name, URL: c.URL, Referrer: c.Referrer, UserAgent: c.UserAgent}
+	err = s.transcoder.Stream(r.Context(), fw, c.ID, target)
 	switch {
 	case errors.Is(err, transcode.ErrBusy) && !fw.started:
-		writeError(w, http.StatusServiceUnavailable, "all transcode slots are in use")
+		s.logger.Warn("transcode refused: all slots in use", "channel", c.ID, "name", c.Name, "sessions", s.transcoder.Info().Active)
+		writeError(w, http.StatusServiceUnavailable, "all transcode slots are in use by other channels")
+	case errors.Is(err, transcode.ErrNoOutput) && !fw.started:
+		s.logger.Warn("transcode failed: no output in time", "channel", c.ID, "name", c.Name)
+		writeError(w, http.StatusGatewayTimeout, "the source did not start in time; it may be down")
 	case err != nil && !fw.started:
-		s.logger.Warn("transcode failed", "channel", c.ID, "err", err)
+		s.logger.Warn("transcode failed", "channel", c.ID, "name", c.Name, "err", err)
 		writeError(w, http.StatusBadGateway, "the stream could not be transcoded")
 	case err != nil:
-		s.logger.Warn("transcode ended", "channel", c.ID, "err", err)
+		s.logger.Warn("transcode ended", "channel", c.ID, "name", c.Name, "err", err)
 	}
 }
 
