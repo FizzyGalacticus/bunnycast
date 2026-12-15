@@ -95,6 +95,12 @@ func WithStartTimeout(d time.Duration) Option {
 	return func(t *Transcoder) { t.startTimeout = d }
 }
 
+// WithStallTimeout sets how long a running stream may go without output
+// before its ffmpeg is restarted.
+func WithStallTimeout(d time.Duration) Option {
+	return func(t *Transcoder) { t.stallTimeout = d }
+}
+
 // WithIdleGrace sets how long a session keeps running after its last
 // viewer leaves. Media servers probe a stream, disconnect, and connect
 // again to play it, and should find it still running.
@@ -118,6 +124,8 @@ type Transcoder struct {
 	maxSessions  int
 	startTimeout time.Duration
 	idleGrace    time.Duration
+	stallTimeout time.Duration
+	restartDelay time.Duration
 	relaxedHLS   bool
 	logger       *slog.Logger
 	available    bool
@@ -137,6 +145,8 @@ func New(opts ...Option) *Transcoder {
 		maxSessions:  2,
 		startTimeout: 20 * time.Second,
 		idleGrace:    10 * time.Second,
+		stallTimeout: 15 * time.Second,
+		restartDelay: time.Second,
 		logger:       slog.New(slog.DiscardHandler),
 		sessions:     map[string]*session{},
 	}
@@ -276,6 +286,12 @@ func logStderr(r io.Reader, log *slog.Logger) []string {
 
 // Args builds the ffmpeg command line for target.
 func (t *Transcoder) Args(target Target) []string {
+	return t.args(target, 0)
+}
+
+// args builds the command line, shifting output timestamps by offset when
+// a restarted ffmpeg continues an earlier one's stream.
+func (t *Transcoder) args(target Target, offset time.Duration) []string {
 	args := []string{"-hide_banner", "-nostdin", "-loglevel", "error"}
 	if t.hw == HWVAAPI {
 		// Decode on the GPU where it can (falling back to software for
@@ -297,6 +313,9 @@ func (t *Transcoder) Args(target Target) []string {
 	args = append(args,
 		"-fflags", "+genpts+discardcorrupt",
 		"-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_on_network_error", "1", "-reconnect_delay_max", "5",
+		// Fail a read that hangs, rather than waiting forever, so the
+		// reconnect logic (or, failing that, the stall watchdog) can act.
+		"-rw_timeout", "10000000",
 	)
 	// HLS-only: ffmpeg rejects the option outright for any other input.
 	if t.relaxedHLS && isHLS(target.URL) {
@@ -320,6 +339,9 @@ func (t *Transcoder) Args(target Target) []string {
 		args = append(args, "-vf", "bwdif=deint=interlaced,"+scale+",format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency")
 	}
 	args = append(args, rate...)
+	if offset > 0 {
+		args = append(args, "-output_ts_offset", strconv.FormatFloat(offset.Seconds(), 'f', 3, 64))
+	}
 	return append(args,
 		// A keyframe every two seconds lets players join quickly.
 		"-g", "60", "-keyint_min", "60",

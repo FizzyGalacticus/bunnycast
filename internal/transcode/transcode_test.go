@@ -74,11 +74,14 @@ func fakeFFmpeg(t *testing.T, script string) string {
 
 func TestStream(t *testing.T) {
 	tr := New(WithFFmpeg(fakeFFmpeg(t, "printf TS-DATA\n")))
+	tr.restartDelay = time.Millisecond
 	require.True(t, tr.Available())
 
+	// A live stream that ends has dropped out: it is restarted a few
+	// times, then reported.
 	var out bytes.Buffer
-	require.NoError(t, tr.Stream(context.Background(), &out, "a", Target{URL: "http://up/x"}))
-	assert.Equal(t, "TS-DATA", out.String())
+	require.ErrorIs(t, tr.Stream(context.Background(), &out, "a", Target{URL: "http://up/x"}), errSourceEnded)
+	assert.Equal(t, strings.Repeat("TS-DATA", 1+maxRestarts), out.String())
 	assert.Eventually(t, func() bool { return tr.Info().Active == 0 }, time.Second, 5*time.Millisecond)
 }
 

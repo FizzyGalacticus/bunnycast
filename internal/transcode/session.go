@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os/exec"
 	"strings"
 	"sync"
@@ -46,6 +47,9 @@ type session struct {
 	started time.Time
 	cancel  context.CancelFunc
 	bytes   atomic.Int64
+	// lastPTS is the latest timestamp sent, in 90 kHz ticks, so a restarted
+	// ffmpeg can continue from it.
+	lastPTS atomic.Int64
 
 	mu      sync.Mutex
 	viewers map[*viewer]struct{}
@@ -163,48 +167,180 @@ func (s *session) info() SessionInfo {
 	return SessionInfo{Channel: s.key, Name: s.target.Name, Viewers: len(s.viewers), Since: s.started, Bytes: s.bytes.Load()}
 }
 
+// Restart policy for a running stream that stalls or drops out.
+const (
+	// maxRestarts is how many restarts in a row are tried before the
+	// session fails.
+	maxRestarts = 3
+	// healthyRun is how long a run must last for the next interruption
+	// to count as a fresh problem rather than another restart in a row.
+	healthyRun = time.Minute
+)
+
+// errStalled ends a run whose ffmpeg stopped producing output.
+var errStalled = errors.New("transcode: the stream stalled")
+
+// errSourceEnded ends a run whose ffmpeg exited cleanly mid-stream.
+var errSourceEnded = errors.New("transcode: the source ended")
+
+// run keeps ffmpeg running for the session's life. A stream that stalls or
+// drops out after it has started is restarted, its timestamps continuing
+// from where it stopped, so viewers stay connected and players see one
+// continuous stream; a stream that never starts fails at once.
 func (s *session) run(ctx context.Context) {
 	log := s.t.logger.With("channel", s.key, "name", s.target.Name)
-	cmd := exec.CommandContext(ctx, s.t.ffmpeg, s.t.Args(s.target)...)
+	log.Info("transcode started", "url", s.target.URL, "hw", s.t.hw)
+
+	var (
+		started  bool
+		failures int
+		offset   time.Duration
+	)
+	for {
+		r := s.runOnce(ctx, log, offset)
+		started = started || r.gotData
+		took := time.Since(s.started).Round(time.Second)
+		if ctx.Err() != nil {
+			// The last viewer left; that is the normal way a live stream ends.
+			log.Info("transcode stopped", "took", took, "bytes", s.bytes.Load())
+			s.finish(nil)
+			return
+		}
+		reason := r.reason()
+		if r.ranFor >= healthyRun {
+			failures = 0
+		}
+		failures++
+		if !started || failures > maxRestarts {
+			if started {
+				reason = fmt.Errorf("%w (gave up after %d restarts)", reason, maxRestarts)
+			}
+			s.fail(log, reason, took, r.tail)
+			return
+		}
+		attrs := []any{"err", reason, "attempt", failures}
+		if len(r.tail) > 0 {
+			attrs = append(attrs, "ffmpeg", strings.Join(r.tail, " | "))
+		}
+		log.Warn("transcode interrupted, restarting", attrs...)
+		if pts := s.lastPTS.Load(); pts > 0 {
+			offset = time.Duration(pts) * time.Second / ptsHz
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(time.Duration(failures) * s.t.restartDelay):
+		}
+	}
+}
+
+func (s *session) fail(log *slog.Logger, err error, took time.Duration, tail []string) {
+	attrs := []any{"url", s.target.URL, "hw", s.t.hw, "took", took, "bytes", s.bytes.Load(), "err", err}
+	if len(tail) > 0 {
+		attrs = append(attrs, "ffmpeg", strings.Join(tail, " | "))
+	}
+	log.Error("transcode failed", attrs...)
+	s.finish(err)
+}
+
+// runResult is how one ffmpeg run ended.
+type runResult struct {
+	gotData  bool
+	timedOut bool
+	stalled  bool
+	startErr error
+	waitErr  error
+	tail     []string
+	ranFor   time.Duration
+}
+
+func (r runResult) reason() error {
+	switch {
+	case r.startErr != nil:
+		return r.startErr
+	case r.timedOut:
+		return ErrNoOutput
+	case r.stalled:
+		return errStalled
+	case r.waitErr != nil:
+		err := fmt.Errorf("transcode: ffmpeg: %w", r.waitErr)
+		if len(r.tail) > 0 {
+			err = fmt.Errorf("%w: %s", err, r.tail[len(r.tail)-1])
+		}
+		return err
+	default:
+		return errSourceEnded
+	}
+}
+
+// runOnce runs one ffmpeg until it exits, produces nothing in time, or
+// stalls. offset shifts its timestamps to continue an earlier run's.
+func (s *session) runOnce(ctx context.Context, log *slog.Logger, offset time.Duration) runResult {
+	began := time.Now()
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	cmd := exec.CommandContext(runCtx, s.t.ffmpeg, s.t.args(s.target, offset)...)
 	// Don't let a stuck pipe keep a killed ffmpeg's slot.
 	cmd.WaitDelay = 5 * time.Second
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		s.finish(err)
-		return
+		return runResult{startErr: err}
 	}
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
-		s.finish(err)
-		return
+		return runResult{startErr: err}
 	}
 	if err := cmd.Start(); err != nil {
-		s.finish(fmt.Errorf("transcode: start ffmpeg: %w", err))
-		return
+		return runResult{startErr: fmt.Errorf("transcode: start ffmpeg: %w", err)}
 	}
-	log.Info("transcode started", "url", s.target.URL, "hw", s.t.hw)
 	tailCh := make(chan []string, 1)
 	go func() { tailCh <- logStderr(stderr, log) }()
 
-	var gotData, timedOut atomic.Bool
-	startTimer := time.AfterFunc(s.t.startTimeout, func() {
-		if !gotData.Load() {
-			timedOut.Store(true)
-			s.cancel()
+	// The watchdog ends a run that produces nothing: at first within the
+	// start timeout, later within the stall timeout. Live HLS delivers a
+	// segment every few seconds, so a long silence means ffmpeg is stuck.
+	var gotData, timedOut, stalled atomic.Bool
+	var lastOutput atomic.Int64
+	lastOutput.Store(began.UnixNano())
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		tick := time.NewTicker(max(min(s.t.startTimeout, s.t.stallTimeout)/4, 10*time.Millisecond))
+		defer tick.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-tick.C:
+			}
+			quiet := time.Since(time.Unix(0, lastOutput.Load()))
+			switch {
+			case !gotData.Load() && quiet >= s.t.startTimeout:
+				timedOut.Store(true)
+				cancel()
+				return
+			case gotData.Load() && quiet >= s.t.stallTimeout:
+				stalled.Store(true)
+				cancel()
+				return
+			}
 		}
-	})
+	}()
+
 	for {
 		buf := make([]byte, chunkSize)
 		n, err := io.ReadFull(stdout, buf)
 		if n > 0 {
 			gotData.Store(true)
+			lastOutput.Store(time.Now().UnixNano())
+			if pts := maxPTS(buf[:n]); pts > s.lastPTS.Load() {
+				s.lastPTS.Store(pts)
+			}
 			s.broadcast(buf[:n])
 		}
 		if err != nil {
 			break
 		}
 	}
-	startTimer.Stop()
 	// Read stderr to the end before Wait closes the pipe, so the last
 	// lines (the reason for a failure) are not lost. A process that will
 	// not exit is killed by the canceled context.
@@ -212,36 +348,16 @@ func (s *session) run(ctx context.Context) {
 	select {
 	case tail = <-tailCh:
 	case <-time.After(cmd.WaitDelay):
-		s.cancel()
+		cancel()
 		tail = <-tailCh
 	}
 	waitErr := cmd.Wait()
-	s.cancel()
-
-	s.mu.Lock()
-	idled := s.idled
-	s.mu.Unlock()
-	var result error
-	switch {
-	case timedOut.Load():
-		result = ErrNoOutput
-	case idled:
-		// The last viewer left; that is the normal way a live stream ends.
-	case waitErr != nil:
-		result = fmt.Errorf("transcode: ffmpeg: %w", waitErr)
-		if len(tail) > 0 {
-			result = fmt.Errorf("%w: %s", result, tail[len(tail)-1])
-		}
+	return runResult{
+		gotData:  gotData.Load(),
+		timedOut: timedOut.Load(),
+		stalled:  stalled.Load(),
+		waitErr:  waitErr,
+		tail:     tail,
+		ranFor:   time.Since(began),
 	}
-	took := time.Since(s.started).Round(time.Second)
-	if result != nil {
-		attrs := []any{"url", s.target.URL, "hw", s.t.hw, "took", took, "bytes", s.bytes.Load(), "err", result}
-		if len(tail) > 0 {
-			attrs = append(attrs, "ffmpeg", strings.Join(tail, " | "))
-		}
-		log.Error("transcode failed", attrs...)
-	} else {
-		log.Info("transcode stopped", "took", took, "bytes", s.bytes.Load())
-	}
-	s.finish(result)
 }

@@ -131,6 +131,13 @@ A channel's own *Always*/*Never* wins over the playlist mode. Without
 ffmpeg, the transcoding options are disabled and playlists always use
 working direct URLs.
 
+Every viewer of a channel shares one ffmpeg, which stops 10 seconds after
+the last one disconnects. If a running stream stalls (no output for 15
+seconds) or its source drops out, ffmpeg is restarted without dropping
+viewers, and its timestamps continue where the old one stopped so players
+see one unbroken stream. After three failed restarts in a row the stream
+ends and the reason is logged (see *Logs*).
+
 Check the GPU with `vainfo` on the host. Intel Gen 9 (Skylake) and older use
 `LIBVA_DRIVER_NAME=i965`; newer chips use `iHD` (the default). Without a
 GPU set `BUNNYCAST_TRANSCODE_HW=none` to use software x264.
