@@ -132,6 +132,7 @@ func serve(ctx context.Context, cfg config, ln net.Listener, logger *slog.Logger
 		transcode.WithVideoBitrate(cfg.transcodeBitrate),
 		transcode.WithMaxSessions(cfg.transcodeMax),
 		transcode.WithLogger(logger),
+		transcode.WithRelaxedHLS(transcode.SupportsRelaxedHLS(ctx, cfg.ffmpeg)),
 	)
 	svc := aggregator.New(store,
 		sources.NewLoader(cache, sources.WithAPIBase(cfg.iptvOrgAPI), sources.WithLogger(logger)),

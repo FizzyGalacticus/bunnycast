@@ -35,6 +35,7 @@ export async function renderLogs(root, params, navigate) {
     LEVELS.map(([v, label]) => h('option', { value: v, selected: v === level }, label)),
   );
   const live = h('input', { type: 'checkbox', checked: true });
+  const clear = h('button', { class: ['small', 'danger'] }, 'Clear logs');
 
   const summary = h('span', { class: 'muted small' });
   const body = h('tbody');
@@ -50,6 +51,19 @@ export async function renderLogs(root, params, navigate) {
     more.hidden = !page.more;
   };
   show(first);
+
+  clear.addEventListener('click', async () => {
+    if (!window.confirm('Delete every stored log record, errors included? The container log is not affected.')) return;
+    try {
+      await api.clearLogs();
+      const page = await api.logs({ level, q });
+      entries = page.entries;
+      show(page);
+      toast('Logs cleared.', 'ok');
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  });
 
   more.addEventListener('click', async () => {
     // Paging back would be undone by the next live refresh.
@@ -82,7 +96,7 @@ export async function renderLogs(root, params, navigate) {
   replace(
     root,
     h('div', { class: 'toolbar' }, search),
-    h('div', { class: 'filters' }, levelSelect, h('label', { class: 'check' }, live, 'Live'), summary),
+    h('div', { class: 'filters' }, levelSelect, h('label', { class: 'check' }, live, 'Live'), summary, clear),
     h('div', { class: 'table-wrap' }, h('table', { class: 'grid logs' }, h('thead', {}, h('tr', {}, h('th', {}, 'Time'), h('th', {}, 'Level'), h('th', {}, 'Message'))), body)),
     h('div', { class: 'pager' }, h('span'), more),
     retentionForm(retention),

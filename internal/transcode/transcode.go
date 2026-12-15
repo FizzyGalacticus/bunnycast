@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net/url"
 	"os/exec"
 	"slices"
 	"strconv"
@@ -68,6 +69,26 @@ func WithMaxSessions(n int) Option {
 	return func(t *Transcoder) { t.maxSessions = max(n, 1) }
 }
 
+// WithRelaxedHLS turns off ffmpeg's check that HLS segment URLs end in a
+// known media extension. Newer ffmpeg (7.1 and later) refuses segments
+// such as ".../segment/280836958" that many ad-inserting servers use.
+// Only enable it when SupportsRelaxedHLS says ffmpeg has the option: older
+// builds reject it.
+func WithRelaxedHLS(on bool) Option {
+	return func(t *Transcoder) { t.relaxedHLS = on }
+}
+
+// SupportsRelaxedHLS reports whether the ffmpeg binary has the HLS
+// extension_picky option.
+func SupportsRelaxedHLS(ctx context.Context, ffmpeg string) bool {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, ffmpeg, "-hide_banner", "-h", "demuxer=hls")
+	cmd.WaitDelay = time.Second
+	out, err := cmd.Output()
+	return err == nil && strings.Contains(string(out), "-extension_picky")
+}
+
 // WithStartTimeout sets how long ffmpeg may take to produce its first
 // output before the session fails with ErrNoOutput.
 func WithStartTimeout(d time.Duration) Option {
@@ -97,6 +118,7 @@ type Transcoder struct {
 	maxSessions  int
 	startTimeout time.Duration
 	idleGrace    time.Duration
+	relaxedHLS   bool
 	logger       *slog.Logger
 	available    bool
 
@@ -275,6 +297,12 @@ func (t *Transcoder) Args(target Target) []string {
 	args = append(args,
 		"-fflags", "+genpts+discardcorrupt",
 		"-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_on_network_error", "1", "-reconnect_delay_max", "5",
+	)
+	// HLS-only: ffmpeg rejects the option outright for any other input.
+	if t.relaxedHLS && isHLS(target.URL) {
+		args = append(args, "-extension_picky", "0")
+	}
+	args = append(args,
 		"-i", target.URL,
 		// No -map: ffmpeg's default picks the highest-resolution video and
 		// the best audio, which for an HLS master playlist is its best
@@ -300,6 +328,16 @@ func (t *Transcoder) Args(target Target) []string {
 		"-flush_packets", "1",
 		"-f", "mpegts", "-mpegts_flags", "+resend_headers", "pipe:1",
 	)
+}
+
+// isHLS reports whether u names an HLS playlist.
+func isHLS(u string) bool {
+	parsed, err := url.Parse(u)
+	if err != nil {
+		return false
+	}
+	p := strings.ToLower(parsed.Path)
+	return strings.HasSuffix(p, ".m3u8") || strings.HasSuffix(p, ".m3u")
 }
 
 // Compatible reports whether probed HLS codecs are already H.264 and AAC,

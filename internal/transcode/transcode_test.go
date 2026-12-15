@@ -37,6 +37,24 @@ func TestArgsSoftware(t *testing.T) {
 	assert.Contains(t, args, "-user_agent Mozilla/5.0")
 }
 
+func TestArgsRelaxedHLS(t *testing.T) {
+	tr := New(WithRelaxedHLS(true))
+	hls := strings.Join(tr.Args(Target{URL: "https://up/live/index.m3u8?token=x"}), " ")
+	assert.Contains(t, hls, "-extension_picky 0 -i https://up/live/index.m3u8?token=x")
+
+	ts := strings.Join(tr.Args(Target{URL: "http://up/live.ts"}), " ")
+	assert.NotContains(t, ts, "extension_picky", "the option is fatal for non-HLS inputs")
+
+	off := strings.Join(New().Args(Target{URL: "https://up/index.m3u8"}), " ")
+	assert.NotContains(t, off, "extension_picky", "older ffmpeg does not know the option")
+}
+
+func TestSupportsRelaxedHLS(t *testing.T) {
+	assert.True(t, SupportsRelaxedHLS(t.Context(), fakeFFmpeg(t, "echo '  -extension_picky   <boolean>    .D......... Be picky'\n")))
+	assert.False(t, SupportsRelaxedHLS(t.Context(), fakeFFmpeg(t, "echo '  -allowed_extensions <string>'\n")))
+	assert.False(t, SupportsRelaxedHLS(t.Context(), "definitely-not-ffmpeg"))
+}
+
 func TestCompatible(t *testing.T) {
 	assert.True(t, Compatible(""))
 	assert.True(t, Compatible("avc1.640028,mp4a.40.2"))

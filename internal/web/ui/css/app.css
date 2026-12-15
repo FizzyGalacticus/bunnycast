@@ -796,3 +796,7 @@ dialog::backdrop {
 .view-logs .settings {
   margin-top: 20px;
 }
+
+.view-logs .filters .danger {
+  margin-left: auto;
+}

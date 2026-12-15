@@ -55,6 +55,11 @@ func TestLogEndpoints(t *testing.T) {
 
 	rec = do(t, srv, http.MethodDelete, "/api/logs/retention", "")
 	assert.JSONEq(t, `{"regularHours":6,"errorDays":7,"defaults":{"regularHours":6,"errorDays":7}}`, rec.Body.String())
+
+	require.Equal(t, http.StatusNoContent, do(t, srv, http.MethodDelete, "/api/logs", "").Code)
+	rec = do(t, srv, http.MethodGet, "/api/logs", "")
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &page))
+	assert.Empty(t, page.Entries)
 }
 
 func TestLogEndpointsDisabled(t *testing.T) {

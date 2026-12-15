@@ -52,6 +52,15 @@ func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, page)
 }
 
+func (s *Server) clearLogs(w http.ResponseWriter, r *http.Request) {
+	if err := s.logbook.Clear(r.Context()); err != nil {
+		s.serverError(w, err)
+		return
+	}
+	s.logger.Info("logs cleared")
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *Server) logRetention(w http.ResponseWriter, r *http.Request) {
 	ret, err := s.logbook.Retention(r.Context())
 	if err != nil {

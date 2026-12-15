@@ -136,6 +136,20 @@ func TestPruneByRetentionAndCap(t *testing.T) {
 	assert.Empty(t, page.Entries)
 }
 
+func TestClear(t *testing.T) {
+	b := open(t)
+	ctx := t.Context()
+	require.NoError(t, b.insert(ctx, []Entry{
+		{Time: time.Now(), Level: slog.LevelInfo, Message: "a"},
+		{Time: time.Now(), Level: slog.LevelError, Message: "b"},
+	}))
+	require.NoError(t, b.Clear(ctx))
+	page, err := b.Query(ctx, Query{MinLevel: slog.LevelDebug})
+	require.NoError(t, err)
+	assert.Empty(t, page.Entries)
+	assert.Equal(t, Counts{}, page.Counts)
+}
+
 func TestRetentionSettings(t *testing.T) {
 	defaults := Retention{Regular: 2 * time.Hour, Errors: 48 * time.Hour}
 	b := open(t, WithDefaults(defaults))

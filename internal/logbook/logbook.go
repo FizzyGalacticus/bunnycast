@@ -283,6 +283,13 @@ func (b *Book) requestPrune() {
 	}
 }
 
+// Clear deletes every stored record. Records still queued are written
+// afterwards, so a record logged during the clear may survive it.
+func (b *Book) Clear(ctx context.Context) error {
+	_, err := b.db.ExecContext(ctx, `DELETE FROM logs`)
+	return err
+}
+
 // Defaults returns the retention used when none has been saved.
 func (b *Book) Defaults() Retention {
 	return b.defaults

@@ -69,6 +69,7 @@ var _ Transcoder = (*transcode.Transcoder)(nil)
 // Logbook holds recent log records for the Logs view.
 type Logbook interface {
 	Query(ctx context.Context, q logbook.Query) (logbook.Page, error)
+	Clear(ctx context.Context) error
 	Defaults() logbook.Retention
 	Retention(ctx context.Context) (logbook.Retention, error)
 	SetRetention(ctx context.Context, r logbook.Retention) (logbook.Retention, error)
@@ -167,6 +168,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("PUT /api/settings", s.saveSettings)
 	if s.logbook != nil {
 		mux.HandleFunc("GET /api/logs", s.logs)
+		mux.HandleFunc("DELETE /api/logs", s.clearLogs)
 		mux.HandleFunc("GET /api/logs/retention", s.logRetention)
 		mux.HandleFunc("PUT /api/logs/retention", s.saveLogRetention)
 		mux.HandleFunc("DELETE /api/logs/retention", s.resetLogRetention)
