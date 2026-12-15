@@ -26,6 +26,7 @@ import (
 	"github.com/FizzyGalacticus/bunnycast/internal/catalog"
 	"github.com/FizzyGalacticus/bunnycast/internal/fetch"
 	"github.com/FizzyGalacticus/bunnycast/internal/guide"
+	"github.com/FizzyGalacticus/bunnycast/internal/logbook"
 	"github.com/FizzyGalacticus/bunnycast/internal/probe"
 	"github.com/FizzyGalacticus/bunnycast/internal/sources"
 	"github.com/FizzyGalacticus/bunnycast/internal/transcode"
@@ -83,6 +84,29 @@ func serve(ctx context.Context, cfg config, ln net.Listener, logger *slog.Logger
 	if err := os.MkdirAll(cfg.dataDir, 0o755); err != nil {
 		return fmt.Errorf("data dir: %w", err)
 	}
+	// Keep recent records for the Logs view. Everything still goes to
+	// stdout as well; the book only adds a copy, written in the background.
+	book, err := logbook.Open(ctx, filepath.Join(cfg.dataDir, "logs.db"),
+		logbook.WithDefaults(cfg.retention()),
+		logbook.WithLogger(logger),
+	)
+	if err != nil {
+		return err
+	}
+	// The book outlives everything else, so it captures the shutdown.
+	bookCtx, stopBook := context.WithCancel(context.WithoutCancel(ctx))
+	bookDone := make(chan struct{})
+	go func() {
+		book.Run(bookCtx)
+		close(bookDone)
+	}()
+	defer func() {
+		stopBook()
+		<-bookDone
+		_ = book.Close()
+	}()
+	logger = slog.New(book.Handler(logger.Handler()))
+
 	store, err := catalog.Open(ctx, filepath.Join(cfg.dataDir, appName+".db"))
 	if err != nil {
 		return err
@@ -126,7 +150,7 @@ func serve(ctx context.Context, cfg config, ln net.Listener, logger *slog.Logger
 		aggregator.WithTranscoding(tc.Available()),
 	)
 
-	webOpts := []web.Option{web.WithLogger(logger), web.WithVersion(version), web.WithTranscoder(tc)}
+	webOpts := []web.Option{web.WithLogger(logger), web.WithVersion(version), web.WithTranscoder(tc), web.WithLogbook(book)}
 	if cfg.baseURL != "" {
 		webOpts = append(webOpts, web.WithBaseURL(cfg.baseURL))
 	}

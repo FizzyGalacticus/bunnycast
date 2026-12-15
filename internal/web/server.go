@@ -14,6 +14,7 @@ import (
 
 	"github.com/FizzyGalacticus/bunnycast/internal/aggregator"
 	"github.com/FizzyGalacticus/bunnycast/internal/catalog"
+	"github.com/FizzyGalacticus/bunnycast/internal/logbook"
 	"github.com/FizzyGalacticus/bunnycast/internal/transcode"
 )
 
@@ -65,6 +66,17 @@ type Transcoder interface {
 
 var _ Transcoder = (*transcode.Transcoder)(nil)
 
+// Logbook holds recent log records for the Logs view.
+type Logbook interface {
+	Query(ctx context.Context, q logbook.Query) (logbook.Page, error)
+	Defaults() logbook.Retention
+	Retention(ctx context.Context) (logbook.Retention, error)
+	SetRetention(ctx context.Context, r logbook.Retention) (logbook.Retention, error)
+	ResetRetention(ctx context.Context) (logbook.Retention, error)
+}
+
+var _ Logbook = (*logbook.Book)(nil)
+
 // Option configures a Server.
 type Option func(*Server)
 
@@ -89,11 +101,17 @@ func WithTranscoder(t Transcoder) Option {
 	return func(s *Server) { s.transcoder = t }
 }
 
+// WithLogbook enables the /api/logs endpoints.
+func WithLogbook(b Logbook) Option {
+	return func(s *Server) { s.logbook = b }
+}
+
 // Server routes API, output and UI requests.
 type Server struct {
 	catalog    Catalog
 	app        App
 	transcoder Transcoder
+	logbook    Logbook
 	logger     *slog.Logger
 	version    string
 	baseURL    string
@@ -147,6 +165,12 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /api/check", s.check)
 	mux.HandleFunc("GET /api/settings", s.getSettings)
 	mux.HandleFunc("PUT /api/settings", s.saveSettings)
+	if s.logbook != nil {
+		mux.HandleFunc("GET /api/logs", s.logs)
+		mux.HandleFunc("GET /api/logs/retention", s.logRetention)
+		mux.HandleFunc("PUT /api/logs/retention", s.saveLogRetention)
+		mux.HandleFunc("DELETE /api/logs/retention", s.resetLogRetention)
+	}
 	mux.HandleFunc("GET /api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")
 	})

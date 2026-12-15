@@ -423,7 +423,7 @@ func (s *Server) transcode(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusGatewayTimeout, "the source did not start in time; it may be down")
 	case err != nil && !fw.started:
 		s.logger.Warn("transcode failed", "channel", c.ID, "name", c.Name, "err", err)
-		writeError(w, http.StatusBadGateway, "the stream could not be transcoded")
+		writeError(w, http.StatusBadGateway, "the stream could not be transcoded: "+err.Error())
 	case err != nil:
 		s.logger.Warn("transcode ended", "channel", c.ID, "name", c.Name, "err", err)
 	}

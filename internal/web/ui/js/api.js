@@ -35,4 +35,8 @@ export const api = {
   check: (ids = []) => request('POST', '/api/check', { ids }),
   settings: () => request('GET', '/api/settings'),
   saveSettings: (s) => request('PUT', '/api/settings', s),
+  logs: (params) => request('GET', `/api/logs${toQuery(params)}`),
+  logRetention: () => request('GET', '/api/logs/retention'),
+  saveLogRetention: (r) => request('PUT', '/api/logs/retention', r),
+  resetLogRetention: () => request('DELETE', '/api/logs/retention'),
 };

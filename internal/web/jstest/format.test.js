@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { toQuery, parseHash, relativeTime, formatCount, qualityBucket, flag, pageLabel, move, lines, compatibleCodecs, willTranscode } from '../ui/js/format.js';
+import { toQuery, parseHash, relativeTime, formatCount, qualityBucket, flag, pageLabel, move, lines, compatibleCodecs, willTranscode, logTime } from '../ui/js/format.js';
 
 test('toQuery skips empty values and repeats arrays', () => {
   assert.equal(toQuery({ q: 'cnn news', a: '', b: null, c: false, d: true, n: 0, l: ['eng', 'spa'] }), '?q=cnn+news&d=1&n=0&l=eng&l=spa');
@@ -74,4 +74,10 @@ test('willTranscode: per-channel choice wins, only with ffmpeg', () => {
   assert.equal(willTranscode('auto', '', 'hvc1.1', true), true);
   assert.equal(willTranscode('auto', '', 'avc1.64001f', true), false);
   assert.equal(willTranscode('transcode', 'always', '', false), false);
+});
+
+test('logTime shows the date only for earlier days', () => {
+  const now = new Date(2026, 11, 14, 18, 0, 0);
+  assert.equal(logTime(new Date(2026, 11, 14, 9, 5, 7), now), '09:05:07');
+  assert.equal(logTime(new Date(2026, 11, 12, 23, 59, 1), now), 'Dec 12 23:59:01');
 });

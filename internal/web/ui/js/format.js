@@ -107,3 +107,11 @@ export function willTranscode(mode, choice, codecs, available) {
   if (choice === 'never') return false;
   return mode === 'transcode' || (mode === 'auto' && !compatibleCodecs(codecs));
 }
+
+/** A log timestamp in local time: "14:03:21" today, "Dec 12 14:03:21" before. */
+export function logTime(date, now = new Date()) {
+  const pad = (n) => String(n).padStart(2, '0');
+  const clock = `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+  if (date.toDateString() === now.toDateString()) return clock;
+  return `${date.toLocaleString('en-US', { month: 'short' })} ${date.getDate()} ${clock}`;
+}

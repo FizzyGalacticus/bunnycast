@@ -34,6 +34,11 @@ hardware only has to remux.
 - **Stream modes.** Direct upstream URLs, redirects through the app (stable
   URLs even when sources change), or transcoding (all channels, or only the
   ones that aren't already H.264/AAC).
+- **Logs view.** Recent log records, searchable and filterable by level,
+  right in the UI. Routine records are kept for 6 hours and errors (such as
+  a failed transcode, with ffmpeg's last messages) for 7 days; both are
+  adjustable on the Logs page. Records are written in the background and
+  dropped rather than ever slowing a stream if the disk falls behind.
 - Stores everything in SQLite (pure Go, no CGO) with FTS5 search. Downloads
   are cached with conditional requests, and a failing source keeps its last
   good data.
@@ -149,6 +154,8 @@ Every flag has an environment variable: `-refresh-interval` is
 | `-transcode-bitrate` | `4000` | Video kbit/s |
 | `-transcode-sessions` | `2` | Channels transcoding at once; every viewer of a channel shares one transcode |
 | `-log-level` / `-log-format` | `info` / `text` | `debug…error` / `text`, `json` |
+| `-log-retention` | `6h` | How long the Logs view keeps routine records, until changed in the UI |
+| `-log-error-retention` | `168h` | How long it keeps errors, until changed in the UI |
 
 ## Endpoints
 
@@ -158,7 +165,7 @@ Every flag has an environment variable: `-refresh-interval` is
 | `/guide.xml`, `/guide.xml.gz` | XMLTV guide for the lineup |
 | `/stream/{id}` | Redirect to the channel's current upstream URL |
 | `/transcode/{id}` | Live H.264/AAC MPEG-TS (needs ffmpeg) |
-| `/api/...` | JSON API used by the UI: channels, facets, lineup, sources, refresh, check, settings, status |
+| `/api/...` | JSON API used by the UI: channels, facets, lineup, sources, refresh, check, settings, status, logs |
 | `/healthz` | Health check |
 
 ## Development

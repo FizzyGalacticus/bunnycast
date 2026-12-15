@@ -227,16 +227,29 @@ func (t *Transcoder) remove(s *session) {
 	}
 }
 
-func (t *Transcoder) logStderr(r io.Reader, log *slog.Logger) {
+// stderrTail is how many of ffmpeg's last messages a failure reports.
+const stderrTail = 5
+
+// logStderr logs each line ffmpeg writes and returns the last few, which
+// explain a failure.
+func logStderr(r io.Reader, log *slog.Logger) []string {
+	var tail []string
 	sc := bufio.NewScanner(r)
 	for sc.Scan() {
-		if line := strings.TrimSpace(sc.Text()); line != "" {
-			log.Warn("ffmpeg", "msg", line)
+		line := strings.TrimSpace(sc.Text())
+		if line == "" {
+			continue
 		}
+		log.Warn("ffmpeg", "msg", line)
+		if len(tail) == stderrTail {
+			tail = append(tail[:0], tail[1:]...)
+		}
+		tail = append(tail, line)
 	}
 	if err := sc.Err(); err != nil {
 		log.Debug("ffmpeg log ended", "err", err)
 	}
+	return tail
 }
 
 // Args builds the ffmpeg command line for target.

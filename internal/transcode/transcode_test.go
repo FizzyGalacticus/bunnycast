@@ -3,6 +3,7 @@ package transcode
 import (
 	"bytes"
 	"context"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -156,10 +157,17 @@ func TestStartTimeout(t *testing.T) {
 }
 
 func TestFailedSourceReportsError(t *testing.T) {
-	tr := New(WithFFmpeg(fakeFFmpeg(t, "echo 'Server returned 404' >&2; exit 1\n")))
+	var logs bytes.Buffer
+	tr := New(
+		WithFFmpeg(fakeFFmpeg(t, "echo 'Opening input' >&2; echo 'Server returned 404' >&2; exit 1\n")),
+		WithLogger(slog.New(slog.NewTextHandler(&logs, nil))),
+	)
 	err := tr.Stream(context.Background(), &bytes.Buffer{}, "a", Target{URL: "http://up/x"})
 	require.Error(t, err)
 	assert.NotErrorIs(t, err, ErrNoOutput)
+	assert.ErrorContains(t, err, "Server returned 404", "the error carries ffmpeg's last message")
+	assert.Contains(t, logs.String(), `level=ERROR msg="transcode failed"`)
+	assert.Contains(t, logs.String(), `ffmpeg="Opening input | Server returned 404"`)
 }
 
 func TestUnavailable(t *testing.T) {

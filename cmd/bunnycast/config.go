@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/FizzyGalacticus/bunnycast/internal/logbook"
 	"github.com/FizzyGalacticus/bunnycast/internal/sources"
 	"github.com/FizzyGalacticus/bunnycast/internal/transcode"
 )
@@ -41,6 +42,8 @@ type config struct {
 	transcodeMax     int
 	logLevel         slog.Level
 	logFormat        string
+	logRetention     time.Duration
+	errorRetention   time.Duration
 	healthcheck      bool
 	showVersion      bool
 }
@@ -70,6 +73,8 @@ func parseConfig(args []string, getenv func(string) string, output io.Writer) (c
 	fs.IntVar(&cfg.transcodeMax, "transcode-sessions", 2, "maximum channels transcoding at once (viewers of a channel share one transcode)")
 	fs.TextVar(&cfg.logLevel, "log-level", slog.LevelInfo, "log level: debug, info, warn or error")
 	fs.StringVar(&cfg.logFormat, "log-format", "text", "log format: text or json")
+	fs.DurationVar(&cfg.logRetention, "log-retention", logbook.DefaultRetention.Regular, "default for how long the Logs view keeps routine records (changeable in the UI)")
+	fs.DurationVar(&cfg.errorRetention, "log-error-retention", logbook.DefaultRetention.Errors, "default for how long the Logs view keeps errors (changeable in the UI)")
 	fs.BoolVar(&cfg.healthcheck, "healthcheck", false, "check that a server on -addr is healthy, then exit")
 	fs.BoolVar(&cfg.showVersion, "version", false, "print the version and exit")
 
@@ -145,7 +150,14 @@ func (c config) validate() error {
 	if c.logFormat != "text" && c.logFormat != "json" {
 		errs = append(errs, fmt.Errorf("-log-format must be text or json, got %q", c.logFormat))
 	}
+	if err := c.retention().Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("-log-retention, -log-error-retention: %w", err))
+	}
 	return errors.Join(errs...)
+}
+
+func (c config) retention() logbook.Retention {
+	return logbook.Retention{Regular: c.logRetention, Errors: c.errorRetention}
 }
 
 // healthURL turns a listen address into a URL on the loopback interface.

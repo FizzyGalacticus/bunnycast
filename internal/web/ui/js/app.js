@@ -6,12 +6,14 @@ import { renderBrowse, invalidateFacets } from './browse.js';
 import { renderLineup } from './lineup.js';
 import { renderSources } from './sources.js';
 import { renderOutput } from './output.js';
+import { renderLogs } from './logs.js';
 
 const VIEWS = {
   browse: { title: 'Browse', render: renderBrowse },
   lineup: { title: 'Lineup', render: renderLineup },
   sources: { title: 'Sources', render: renderSources },
   output: { title: 'Output', render: renderOutput },
+  logs: { title: 'Logs', render: renderLogs },
 };
 
 const main = document.getElementById('main');

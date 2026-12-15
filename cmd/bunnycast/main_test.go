@@ -28,6 +28,8 @@ func TestParseConfig(t *testing.T) {
 	assert.Equal(t, "data", cfg.dataDir)
 	assert.Equal(t, 12*time.Hour, cfg.refreshInterval)
 	assert.Equal(t, "none", cfg.transcodeHW)
+	assert.Equal(t, 6*time.Hour, cfg.logRetention)
+	assert.Equal(t, 7*24*time.Hour, cfg.errorRetention)
 
 	cfg, err = parseConfig([]string{"-addr", ":9000"}, env(map[string]string{
 		"BUNNYCAST_ADDR":         ":7000",
@@ -50,6 +52,7 @@ func TestParseConfigErrors(t *testing.T) {
 		"bad log format": {"-log-format", "xml"},
 		"stray argument": {"extra"},
 		"no sessions":    {"-transcode-sessions", "0"},
+		"tiny retention": {"-log-retention", "5m"},
 	} {
 		_, err := parseConfig(args, env(nil), io.Discard)
 		assert.Error(t, err, name)

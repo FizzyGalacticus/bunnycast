@@ -654,6 +654,37 @@ details summary {
   color: var(--warn);
 }
 
+/* Logs */
+input.narrow {
+  width: 90px;
+}
+
+.grid.logs td {
+  vertical-align: top;
+  font-size: 13px;
+}
+
+.log-time {
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.log-msg {
+  overflow-wrap: anywhere;
+}
+
+.log-attr {
+  margin-left: 10px;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.grid tr.log-error {
+  background: color-mix(in srgb, var(--bad) 8%, transparent);
+}
+
 /* Dialog */
 dialog {
   width: min(640px, calc(100vw - 32px));
@@ -760,4 +791,8 @@ dialog::backdrop {
   .fields {
     grid-template-columns: 1fr;
   }
+}
+
+.view-logs .settings {
+  margin-top: 20px;
 }

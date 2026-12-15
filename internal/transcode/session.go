@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -182,7 +183,8 @@ func (s *session) run(ctx context.Context) {
 		return
 	}
 	log.Info("transcode started", "url", s.target.URL, "hw", s.t.hw)
-	go s.t.logStderr(stderr, log)
+	tailCh := make(chan []string, 1)
+	go func() { tailCh <- logStderr(stderr, log) }()
 
 	var gotData, timedOut atomic.Bool
 	startTimer := time.AfterFunc(s.t.startTimeout, func() {
@@ -203,6 +205,16 @@ func (s *session) run(ctx context.Context) {
 		}
 	}
 	startTimer.Stop()
+	// Read stderr to the end before Wait closes the pipe, so the last
+	// lines (the reason for a failure) are not lost. A process that will
+	// not exit is killed by the canceled context.
+	var tail []string
+	select {
+	case tail = <-tailCh:
+	case <-time.After(cmd.WaitDelay):
+		s.cancel()
+		tail = <-tailCh
+	}
 	waitErr := cmd.Wait()
 	s.cancel()
 
@@ -217,7 +229,19 @@ func (s *session) run(ctx context.Context) {
 		// The last viewer left; that is the normal way a live stream ends.
 	case waitErr != nil:
 		result = fmt.Errorf("transcode: ffmpeg: %w", waitErr)
+		if len(tail) > 0 {
+			result = fmt.Errorf("%w: %s", result, tail[len(tail)-1])
+		}
 	}
-	log.Info("transcode stopped", "took", time.Since(s.started).Round(time.Second), "bytes", s.bytes.Load(), "err", result)
+	took := time.Since(s.started).Round(time.Second)
+	if result != nil {
+		attrs := []any{"url", s.target.URL, "hw", s.t.hw, "took", took, "bytes", s.bytes.Load(), "err", result}
+		if len(tail) > 0 {
+			attrs = append(attrs, "ffmpeg", strings.Join(tail, " | "))
+		}
+		log.Error("transcode failed", attrs...)
+	} else {
+		log.Info("transcode stopped", "took", took, "bytes", s.bytes.Load())
+	}
 	s.finish(result)
 }
