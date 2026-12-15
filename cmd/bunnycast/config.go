@@ -30,6 +30,7 @@ type config struct {
 	refreshInterval  time.Duration
 	guideInterval    time.Duration
 	guidePast        time.Duration
+	guideFallback    bool
 	probeConcurrency int
 	probeTimeout     time.Duration
 	iptvOrgAPI       string
@@ -61,6 +62,7 @@ func parseConfig(args []string, getenv func(string) string, output io.Writer) (c
 	fs.DurationVar(&cfg.refreshInterval, "refresh-interval", 12*time.Hour, "how often to refresh sources")
 	fs.DurationVar(&cfg.guideInterval, "guide-interval", 6*time.Hour, "how often to rebuild the guide from fresh guide data")
 	fs.DurationVar(&cfg.guidePast, "guide-past", 6*time.Hour, "how much past programming to keep in the guide")
+	fs.BoolVar(&cfg.guideFallback, "guide-fallback", true, "search epgshare01's guides by name for lineup channels no other guide covers")
 	fs.IntVar(&cfg.probeConcurrency, "probe-concurrency", 16, "how many streams to check at once")
 	fs.DurationVar(&cfg.probeTimeout, "probe-timeout", 10*time.Second, "how long to wait for a stream when checking it")
 	fs.StringVar(&cfg.iptvOrgAPI, "iptv-org-api", sources.DefaultIPTVOrgAPI, "iptv-org API used for channel metadata")

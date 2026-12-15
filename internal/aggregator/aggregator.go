@@ -345,7 +345,7 @@ func (s *Service) buildGuide(ctx context.Context) {
 	}
 	targets := make([]guide.Target, len(entries))
 	for i, e := range entries {
-		targets[i] = guide.Target{OutID: e.Channel.ID, Name: e.Name(), Logo: e.Logo(), Number: e.Number, Refs: e.GuideRefs()}
+		targets[i] = guide.Target{OutID: e.Channel.ID, Name: e.Name(), Logo: e.Logo(), Number: e.Number, Country: e.Channel.Country, Refs: e.GuideRefs()}
 	}
 	extra := slices.Clone(settings.ExtraGuides)
 	if all, err := s.store.Sources(ctx); err == nil {

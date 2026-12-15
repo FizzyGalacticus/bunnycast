@@ -15,11 +15,11 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/FizzyGalacticus/bunnycast/internal/catalog"
 	"github.com/FizzyGalacticus/bunnycast/internal/fetch"
-	"github.com/FizzyGalacticus/bunnycast/internal/sources"
 	"github.com/FizzyGalacticus/bunnycast/internal/xmltv"
 )
 
@@ -29,6 +29,9 @@ type Target struct {
 	Name   string
 	Logo   string
 	Number int
+	// Country is the channel's ISO country code, used to pick fallback
+	// guides and to recognize US call signs.
+	Country string
 	// Refs are the guide channels to try, best first.
 	Refs []catalog.GuideRef
 }
@@ -76,12 +79,19 @@ func WithGenerator(name string) Option {
 	return func(b *Builder) { b.generator = name }
 }
 
+// WithFallback searches the guides f names, by channel name, for lineup
+// channels that no reference or extra guide matched.
+func WithFallback(f Fallback) Option {
+	return func(b *Builder) { b.fallback = f }
+}
+
 // Builder produces guide files.
 type Builder struct {
 	getter    fetch.Getter
 	maxAge    time.Duration
 	past      time.Duration
 	generator string
+	fallback  Fallback
 	logger    *slog.Logger
 	now       func() time.Time
 }
@@ -138,6 +148,9 @@ func (b *Builder) Build(ctx context.Context, targets []Target, extra []string, d
 		return Result{}, err
 	}
 	if err := st.byName(ctx, extra); err != nil {
+		return Result{}, err
+	}
+	if err := st.byFallback(ctx); err != nil {
 		return Result{}, err
 	}
 	if _, err := body.Seek(0, io.SeekStart); err != nil {
@@ -223,15 +236,7 @@ func (st *build) mayHave(ref catalog.GuideRef) bool {
 // byName matches the remaining targets by display name against the extra
 // guides and every guide already read.
 func (st *build) byName(ctx context.Context, extra []string) error {
-	pending := map[string][]string{} // normalized name -> target IDs
-	for _, t := range st.targets {
-		if _, done := st.matches[t.OutID]; done {
-			continue
-		}
-		if key := sources.NormalizeName(t.Name); key != "" {
-			pending[key] = append(pending[key], t.OutID)
-		}
-	}
+	pending := st.pending(nil)
 	if len(pending) == 0 {
 		return nil
 	}
@@ -251,29 +256,84 @@ func (st *build) byName(ctx context.Context, extra []string) error {
 		}
 	}
 	slices.Sort(urls)
-
 	for _, url := range urls {
-		if _, failed := st.errors[url]; failed {
+		if err := st.readByName(ctx, url, nil); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// byFallback searches the fallback guides of each country that still has
+// unmatched targets, stopping once the country's targets are all matched.
+func (st *build) byFallback(ctx context.Context) error {
+	if st.fallback == nil {
+		return nil
+	}
+	var countries []string
+	for _, t := range st.targets {
+		if _, done := st.matches[t.OutID]; !done && t.Country != "" && !slices.Contains(countries, strings.ToUpper(t.Country)) {
+			countries = append(countries, strings.ToUpper(t.Country))
+		}
+	}
+	for _, country := range countries {
+		inCountry := func(t Target) bool { return strings.EqualFold(t.Country, country) }
+		for _, url := range st.fallback.Guides(ctx, country) {
+			if len(st.pending(inCountry)) == 0 {
+				break
+			}
+			if _, read := st.ids[url]; read {
+				continue
+			}
+			if err := st.readByName(ctx, url, inCountry); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// pending maps the match keys of unmatched targets (those keep allows, or
+// all) to their IDs.
+func (st *build) pending(keep func(Target) bool) map[string][]string {
+	pending := map[string][]string{}
+	for _, t := range st.targets {
+		if _, done := st.matches[t.OutID]; done || (keep != nil && !keep(t)) {
 			continue
 		}
-		claimed := map[string]bool{}
-		match := func(ch xmltv.Channel) ([]string, bool) {
-			var outs []string
-			for _, n := range ch.Names {
-				for _, out := range pending[sources.NormalizeName(n)] {
+		for _, key := range targetKeys(t) {
+			pending[key] = append(pending[key], t.OutID)
+		}
+	}
+	return pending
+}
+
+// readByName reads url, matching unmatched targets (those keep allows, or
+// all) by name or call sign.
+func (st *build) readByName(ctx context.Context, url string, keep func(Target) bool) error {
+	if _, failed := st.errors[url]; failed {
+		return nil
+	}
+	pending := st.pending(keep)
+	if len(pending) == 0 {
+		return nil
+	}
+	claimed := map[string]bool{}
+	match := func(ch xmltv.Channel) ([]string, bool) {
+		var outs []string
+		for _, n := range ch.Names {
+			for _, key := range guideKeys(n) {
+				for _, out := range pending[key] {
 					if _, done := st.matches[out]; !done && !claimed[out] {
 						claimed[out] = true
 						outs = append(outs, out)
 					}
 				}
 			}
-			return outs, len(outs) > 0
 		}
-		if err := st.read(ctx, url, match, true); err != nil {
-			return err
-		}
+		return outs, len(outs) > 0
 	}
-	return nil
+	return st.read(ctx, url, match, true)
 }
 
 // read filters one guide into the body. match maps a guide channel to the
@@ -302,8 +362,9 @@ func (st *build) read(ctx context.Context, url string, match func(xmltv.Channel)
 		Match: func(ch xmltv.Channel) []string {
 			ids[ch.ID] = true
 			for _, n := range ch.Names {
-				key := sources.NormalizeName(n)
-				names[key] = append(names[key], ch.ID)
+				for _, key := range guideKeys(n) {
+					names[key] = append(names[key], ch.ID)
+				}
 			}
 			outs, ok := match(ch)
 			if !ok {

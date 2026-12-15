@@ -134,14 +134,18 @@ func serve(ctx context.Context, cfg config, ln net.Listener, logger *slog.Logger
 		transcode.WithLogger(logger),
 		transcode.WithRelaxedHLS(transcode.SupportsRelaxedHLS(ctx, cfg.ffmpeg)),
 	)
+	guideOpts := []guide.Option{
+		guide.WithMaxAge(cfg.guideInterval),
+		guide.WithPast(cfg.guidePast),
+		guide.WithGenerator(appName),
+		guide.WithLogger(logger),
+	}
+	if cfg.guideFallback {
+		guideOpts = append(guideOpts, guide.WithFallback(guide.NewEPGShare(cache, guide.DefaultEPGShareBase, logger)))
+	}
 	svc := aggregator.New(store,
 		sources.NewLoader(cache, sources.WithAPIBase(cfg.iptvOrgAPI), sources.WithLogger(logger)),
-		guide.NewBuilder(cache,
-			guide.WithMaxAge(cfg.guideInterval),
-			guide.WithPast(cfg.guidePast),
-			guide.WithGenerator(appName),
-			guide.WithLogger(logger),
-		),
+		guide.NewBuilder(cache, guideOpts...),
 		probe.New(probe.WithTimeout(cfg.probeTimeout)),
 		cfg.dataDir,
 		aggregator.WithLogger(logger),

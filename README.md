@@ -29,6 +29,11 @@ hardware only has to remux.
   playlist's own `url-tvg`, from iptv-org's channel to guide mapping
   (epgshare01, i.mjh.nz), or by name, then filtered to just your lineup
   and renamed to match the playlist. No manual EPG mapping in Jellyfin.
+  Lineup channels still without a guide are then looked up by name in
+  [epgshare01](https://epgshare01.online/epgshare01/)'s guides for their
+  country (US local stations by call sign, e.g. "KVVU FOX 5" matches
+  `KVVU-DT`). Only the needed countries' files are downloaded, and only
+  when something in the lineup is unmatched.
 - **Lineup editing.** Drag to reorder; override number, name, group, logo,
   or guide per channel.
 - **Stream modes.** Direct upstream URLs, redirects through the app (stable
@@ -143,6 +148,7 @@ Every flag has an environment variable: `-refresh-interval` is
 | `-refresh-interval` | `12h` | How often sources refresh |
 | `-guide-interval` | `6h` | How often guides are re-downloaded |
 | `-guide-past` | `6h` | Past programming kept in the guide |
+| `-guide-fallback` | `true` | Search epgshare01's guides for lineup channels no other guide covers |
 | `-probe-concurrency` | `16` | Parallel stream checks |
 | `-probe-timeout` | `10s` | Per-stream check timeout |
 | `-user-agent` | desktop Chrome | For downloads |
