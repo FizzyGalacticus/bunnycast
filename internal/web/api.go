@@ -389,18 +389,38 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 
 // transcode streams a channel re-encoded to H.264/AAC MPEG-TS for as long
 // as the client stays connected.
-func (s *Server) transcode(w http.ResponseWriter, r *http.Request) {
+// transcodeChannel looks up the channel to transcode, answering the
+// request itself (and returning false) when it cannot be transcoded.
+func (s *Server) transcodeChannel(w http.ResponseWriter, r *http.Request) (catalog.Channel, bool) {
 	if s.transcoder == nil || !s.transcoder.Info().Available {
 		writeError(w, http.StatusServiceUnavailable, "transcoding is not available: ffmpeg is not installed")
-		return
+		return catalog.Channel{}, false
 	}
 	c, err := s.app.StreamChannel(r.Context(), r.PathValue("id"))
 	if errors.Is(err, catalog.ErrNotFound) {
 		http.NotFound(w, r)
-		return
+		return catalog.Channel{}, false
 	}
 	if err != nil {
 		s.serverError(w, err)
+		return catalog.Channel{}, false
+	}
+	return c, true
+}
+
+// transcodeHead describes the stream without starting a transcode.
+func (s *Server) transcodeHead(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.transcodeChannel(w, r); !ok {
+		return
+	}
+	w.Header().Set("Content-Type", "video/mp2t")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+}
+
+func (s *Server) transcode(w http.ResponseWriter, r *http.Request) {
+	c, ok := s.transcodeChannel(w, r)
+	if !ok {
 		return
 	}
 
@@ -413,7 +433,7 @@ func (s *Server) transcode(w http.ResponseWriter, r *http.Request) {
 	// Keyed by channel, so every connection to a channel (a media server
 	// opens several) shares one transcode.
 	target := transcode.Target{Name: c.Name, URL: c.URL, Referrer: c.Referrer, UserAgent: c.UserAgent}
-	err = s.transcoder.Stream(r.Context(), fw, c.ID, target)
+	err := s.transcoder.Stream(r.Context(), fw, c.ID, target)
 	switch {
 	case errors.Is(err, transcode.ErrBusy) && !fw.started:
 		s.logger.Warn("transcode refused: all slots in use", "channel", c.ID, "name", c.Name, "sessions", s.transcoder.Info().Active)

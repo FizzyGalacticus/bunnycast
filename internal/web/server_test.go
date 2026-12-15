@@ -93,6 +93,14 @@ func TestTranscodeEndpoint(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, do(t, s, "GET", "/transcode/zz", "").Code)
 	tr.err = transcode.ErrBusy
 	assert.Equal(t, http.StatusServiceUnavailable, do(t, s, "GET", "/transcode/a1", "").Code)
+	// HEAD answers without starting a transcode.
+	tr.got = transcode.Target{}
+	rec = do(t, s, http.MethodHead, "/transcode/a1", "")
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "video/mp2t", rec.Header().Get("Content-Type"))
+	assert.Empty(t, tr.got.URL, "HEAD must not start ffmpeg")
+	assert.Equal(t, http.StatusNotFound, do(t, s, http.MethodHead, "/transcode/nope", "").Code)
+
 	tr.err = transcode.ErrNoOutput
 	assert.Equal(t, http.StatusGatewayTimeout, do(t, s, "GET", "/transcode/a1", "").Code)
 	tr.err = io.ErrUnexpectedEOF

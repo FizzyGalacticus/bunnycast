@@ -183,6 +183,11 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /guide.xml.gz", s.guideGzip)
 	mux.HandleFunc("GET /stream/{id}", s.stream)
 	mux.HandleFunc("GET /transcode/{id}", s.transcode)
+	// Without this, GET would also answer HEAD: a HEAD request would start
+	// ffmpeg and "stream" into a body that is never sent, forever, holding
+	// its connection, so a media server that probes with HEAD and then
+	// reuses the connection for GET waits for a response that never comes.
+	mux.HandleFunc("HEAD /transcode/{id}", s.transcodeHead)
 
 	mux.Handle("GET /", staticHandler())
 	return s.logRequests(securityHeaders(mux))
